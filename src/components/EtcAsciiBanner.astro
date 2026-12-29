@@ -1,0 +1,162 @@
+<section class="masthead">
+  <h1 class="sr-only">etc</h1>
+  <div class="aura-hero" role="img" aria-label="/etc: everything else">
+    <canvas class="aura-canvas" data-etc-slashes aria-hidden="true"></canvas>
+    <div class="aura-lockup" aria-hidden="true">
+      <span class="aura-slash"></span>
+      <div class="aura-text">
+        <span class="aura-title">etc</span>
+        <span class="aura-sub">everything else</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  (() => {
+    const canvas = document.querySelector('[data-etc-slashes]');
+    if (!(canvas instanceof HTMLCanvasElement)) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionQuery.matches;
+    let rafId = 0;
+
+    let width = 0;
+    let height = 0;
+    let cellW = 7.6;
+    let cellH = 11.0;
+    let cols = 0;
+    let rows = 0;
+    let seeds = new Float32Array(0);
+
+    const hash2 = (x, y) => {
+      const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    };
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(240, Math.round(rect.width));
+      height = Math.max(120, Math.round(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cellW = width < 420 ? 6.6 : 7.6;
+      cellH = width < 420 ? 9.8 : 11.0;
+      cols = Math.floor(width / cellW);
+      rows = Math.floor(height / cellH);
+
+      seeds = new Float32Array(cols * rows);
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          seeds[r * cols + c] = hash2(c, r);
+        }
+      }
+    };
+
+    const edgeMask = (nx, ny) => {
+      const yFade = Math.sin(ny * Math.PI);
+      const leftFade = Math.min(1, nx / 0.06);
+      const rightFade = Math.max(0, 1 - Math.pow(nx, 2.2));
+      return yFade * leftFade * rightFade;
+    };
+
+    const draw = (t) => {
+      if (cols === 0 || rows === 0) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.font = `500 ${Math.round(cellH * 0.96)}px "Geist Mono", ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let r = 0; r < rows; r += 1) {
+        const ny = (r + 0.5) / rows;
+        for (let c = 0; c < cols; c += 1) {
+          const nx = (c + 0.5) / cols;
+          const mask = edgeMask(nx, ny);
+          if (mask < 0.03) continue;
+
+          // Keep the lockup zone calmer so `etc` and `everything else` stay crisp.
+          const textQuiet =
+            nx > 0.03 && nx < 0.36 && ny > 0.16 && ny < 0.84 ? 0.24 : 1;
+
+          const seed = seeds[r * cols + c];
+          const diag = c + r * 0.45 + t * 1.8 + seed * 6.0;
+          const stream = Math.pow(0.5 + 0.5 * Math.sin(diag * 0.52), 2.1);
+          const band = 0.5 + 0.5 * Math.sin(c * 0.21 - r * 0.38 + t * 0.35);
+          const v = stream * (0.45 + 0.55 * band) * mask * textQuiet;
+          if (v < 0.06) continue;
+
+          const ch = v > 0.48 ? '/' : v > 0.22 ? ':' : '·';
+          ctx.fillStyle =
+            v > 0.58
+              ? `rgba(255, 244, 204, ${(0.35 + v * 0.5).toFixed(3)})`
+              : `rgba(245, 185, 66, ${(0.2 + v * 0.55).toFixed(3)})`;
+          ctx.fillText(ch, c * cellW + cellW * 0.5, r * cellH + cellH * 0.5);
+        }
+      }
+    };
+
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (reducedMotion || document.hidden) {
+        rafId = 0;
+        return;
+      }
+      draw((now - t0) * 0.001);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const start = () => {
+      if (reducedMotion || document.hidden || rafId) return;
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const stop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const init = () => {
+      resize();
+      draw(reducedMotion ? 0 : (performance.now() - t0) * 0.001);
+      start();
+    };
+
+    motionQuery.addEventListener('change', (e) => {
+      reducedMotion = e.matches;
+      if (reducedMotion) {
+        stop();
+        draw(0);
+      } else {
+        start();
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stop();
+      else start();
+    });
+
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resize();
+        draw(reducedMotion ? 0 : (performance.now() - t0) * 0.001);
+      }, 120);
+    });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(init);
+    } else {
+      init();
+    }
+  })();
+</script>

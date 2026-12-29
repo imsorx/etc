@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="404 · etc"
+  description="This log entry could not be found."
+  canonicalPath="/404"
+  backHref="/"
+  backLabel="← etc"
+>
+  <section class="not-found">
+    <p class="not-found-code">404</p>
+    <h1>Log not found</h1>
+    <p class="subtitle">That entry does not exist or may have moved.</p>
+    <a class="read-more" href="/">Back to etc →</a>
+  </section>
+</BaseLayout>

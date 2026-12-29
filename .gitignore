@@ -1,0 +1,18 @@
+# Dependencies & build output
+node_modules/
+dist/
+.astro/
+.wrangler/
+
+# Environment
+.env
+.env.local
+.dev.vars
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local scratch
+.superpowers/

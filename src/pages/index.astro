@@ -1,0 +1,203 @@
+---
+import { getCollection, render } from 'astro:content';
+import EtcAsciiBanner from '../components/EtcAsciiBanner.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  collectAllTags,
+  formatIsoDate,
+  getEntrySummary,
+  normalizeTags,
+  shouldCollapseEntry,
+  sortEntriesNewestFirst,
+} from '../lib/entries';
+
+const rawEntries = await getCollection('entries', ({ data }) => !data.draft);
+const sorted = sortEntriesNewestFirst(
+  rawEntries.map((entry) => ({
+    entry,
+    id: entry.id,
+    date: entry.data.date,
+    tags: normalizeTags(entry.data.tags),
+  }))
+);
+
+const items = await Promise.all(
+  sorted.map(async ({ entry, id, date, tags }) => {
+    const body = entry.body ?? '';
+    const collapsed = shouldCollapseEntry({ body, excerpt: entry.data.excerpt });
+    const summary = collapsed ? getEntrySummary({ body, excerpt: entry.data.excerpt }) : '';
+    const rendered = collapsed ? null : await render(entry);
+
+    return {
+      slug: id,
+      title: entry.data.title,
+      date,
+      dateIso: formatIsoDate(date),
+      tags,
+      collapsed,
+      summary,
+      Content: rendered?.Content ?? null,
+    };
+  })
+);
+
+const allTags = collectAllTags(items);
+---
+
+<BaseLayout
+  title="etc"
+  description="Short finds, notes, and memories from Sourabh Patel."
+  canonicalPath="/"
+>
+  <EtcAsciiBanner />
+
+  {allTags.length > 0 && (
+    <nav class="tag-filter" aria-label="Filter entries by tag">
+      <button type="button" class="tag-pill is-active" data-filter-tag="all" aria-pressed="true">
+        [all]
+      </button>
+      {allTags.map((tag) => (
+        <button
+          type="button"
+          class="tag-pill"
+          data-filter-tag={tag}
+          aria-pressed="false"
+        >
+          [{tag}]
+        </button>
+      ))}
+    </nav>
+  )}
+
+  {items.length === 0 ? (
+    <section class="empty-state" aria-live="polite">
+      <p>No entries yet. Drop a markdown file in <code>entries/</code> to publish the first one.</p>
+    </section>
+  ) : (
+    <>
+      <div class="log-stream" data-log-stream>
+        {items.map((item) => (
+          <article class="log-entry" data-tags={item.tags.join(',')}>
+            <div class="entry-meta">
+              <time datetime={item.dateIso}>{item.dateIso}</time>
+              {item.tags.length > 0 && (
+                <ul class="entry-tags" aria-label="Tags">
+                  {item.tags.map((tag) => (
+                    <li>
+                      <a href={`/?tag=${encodeURIComponent(tag)}`} data-tag-link={tag}>
+                        [{tag}]
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <h2 class="entry-title">
+              <a href={`/${item.slug}`}>{item.title}</a>
+            </h2>
+
+            {item.collapsed ? (
+              <div class="entry-excerpt">
+                {item.summary && <p>{item.summary}</p>}
+                <a class="read-more" href={`/${item.slug}`}>
+                  read more →
+                </a>
+              </div>
+            ) : (
+              <div class="entry-inline">
+                <div class="prose">
+                  {item.Content && <item.Content />}
+                </div>
+                <a class="permalink" href={`/${item.slug}`}>
+                  ↗ /{item.slug}
+                </a>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      <section class="empty-state" data-filter-empty hidden aria-live="polite">
+        <p>
+          No entries match tag <strong data-empty-tag-name></strong>.
+        </p>
+        <button type="button" class="reset-filter" data-reset-filter>
+          Show all entries
+        </button>
+      </section>
+    </>
+  )}
+
+  <script is:inline slot="scripts">
+  (() => {
+    const buttons = Array.from(document.querySelectorAll('[data-filter-tag]'));
+    const entries = Array.from(document.querySelectorAll('.log-entry'));
+    const emptyState = document.querySelector('[data-filter-empty]');
+    const emptyTagName = document.querySelector('[data-empty-tag-name]');
+    const resetButton = document.querySelector('[data-reset-filter]');
+    const tagLinks = Array.from(document.querySelectorAll('[data-tag-link]'));
+
+    if (entries.length === 0) return;
+
+    const applyFilter = (rawTag, updateUrl = true) => {
+      const tag = (rawTag || 'all').trim().toLowerCase() || 'all';
+      let visibleCount = 0;
+
+      for (const entry of entries) {
+        const entryTags = (entry.getAttribute('data-tags') || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+        const matches = tag === 'all' || entryTags.includes(tag);
+        entry.hidden = !matches;
+        if (matches) visibleCount += 1;
+      }
+
+      for (const btn of buttons) {
+        const isActive = btn.getAttribute('data-filter-tag') === tag;
+        btn.classList.toggle('is-active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      }
+
+      if (emptyState && emptyTagName) {
+        const showEmpty = tag !== 'all' && visibleCount === 0;
+        emptyState.hidden = !showEmpty;
+        emptyTagName.textContent = `[${tag}]`;
+      }
+
+      if (updateUrl) {
+        const url = new URL(window.location.href);
+        if (tag === 'all') {
+          url.searchParams.delete('tag');
+        } else {
+          url.searchParams.set('tag', tag);
+        }
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    };
+
+    for (const btn of buttons) {
+      btn.addEventListener('click', () => {
+        applyFilter(btn.getAttribute('data-filter-tag') || 'all', true);
+      });
+    }
+
+    for (const link of tagLinks) {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        applyFilter(link.getAttribute('data-tag-link') || 'all', true);
+      });
+    }
+
+    if (resetButton) {
+      resetButton.addEventListener('click', () => applyFilter('all', true));
+    }
+
+    const initialTag = new URLSearchParams(window.location.search).get('tag');
+    if (initialTag) {
+      applyFilter(initialTag, false);
+    }
+  })();
+</script>
+</BaseLayout>

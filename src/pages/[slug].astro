@@ -1,0 +1,92 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  formatIsoDate,
+  getEntrySummary,
+  normalizeTags,
+  sortEntriesNewestFirst,
+} from '../lib/entries';
+
+export async function getStaticPaths() {
+  const rawEntries = await getCollection('entries', ({ data }) => !data.draft);
+  const sorted = sortEntriesNewestFirst(
+    rawEntries.map((entry) => ({
+      entry,
+      id: entry.id,
+      date: entry.data.date,
+      tags: normalizeTags(entry.data.tags),
+    }))
+  );
+
+  return sorted.map((item, index) => ({
+    params: { slug: item.id },
+    props: {
+      entry: item.entry,
+      tags: item.tags,
+      newer: index > 0 ? sorted[index - 1] : null,
+      older: index < sorted.length - 1 ? sorted[index + 1] : null,
+    },
+  }));
+}
+
+const { entry, tags, newer, older } = Astro.props;
+const { Content } = await render(entry);
+const dateIso = formatIsoDate(entry.data.date);
+const description = getEntrySummary({
+  body: entry.body ?? '',
+  excerpt: entry.data.excerpt,
+});
+---
+
+<BaseLayout
+  title={`${entry.data.title} · etc`}
+  description={description || 'A short log entry from Sourabh Patel.'}
+  canonicalPath={`/${entry.id}`}
+  ogType="article"
+  backHref="/"
+  backLabel="← etc"
+>
+  <article class="single-entry">
+    <header class="entry-header">
+      <div class="entry-meta">
+        <time datetime={dateIso}>{dateIso}</time>
+        {tags.length > 0 && (
+          <ul class="entry-tags" aria-label="Tags">
+            {tags.map((tag) => (
+              <li>
+                <a href={`/?tag=${encodeURIComponent(tag)}`}>[{tag}]</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <h1>{entry.data.title}</h1>
+    </header>
+
+    <div class="prose">
+      <Content />
+    </div>
+
+    {(newer || older) && (
+      <nav class="entry-pager" aria-label="Adjacent entries">
+        <div class="pager-slot">
+          {newer && (
+            <a class="pager-link" href={`/${newer.id}`}>
+              <span class="pager-label">← newer</span>
+              <span class="pager-title">{newer.entry.data.title}</span>
+            </a>
+          )}
+        </div>
+        <div class="pager-slot pager-slot-right">
+          {older && (
+            <a class="pager-link" href={`/${older.id}`}>
+              <span class="pager-label">older →</span>
+              <span class="pager-title">{older.entry.data.title}</span>
+            </a>
+          )}
+        </div>
+      </nav>
+    )}
+  </article>
+</BaseLayout>
